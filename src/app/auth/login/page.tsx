@@ -1,15 +1,32 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase";
 import { belongsToSite } from "@/lib/supabase-config";
 import { resendVerificationEmail } from "@/app/actions/auth";
+import { authHref, safeNextPath } from "@/lib/safe-next";
 import PasswordInput from "@/components/ui/PasswordInput";
 import TurnstileWidget from "@/components/ui/TurnstileWidget";
 
 export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="flex min-h-screen items-center justify-center bg-[var(--color-black)]">
+          <div className="font-[family-name:var(--font-mono)] text-[var(--color-smoke)]">Loading...</div>
+        </main>
+      }
+    >
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+function LoginForm() {
+  // Where to go after logging in (e.g. back to the event's RSVP button). Same-site paths only.
+  const next = safeNextPath(useSearchParams().get("next"));
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState("");
@@ -51,7 +68,7 @@ export default function LoginPage() {
       return;
     }
 
-    router.push("/profile/edit");
+    router.push(next);
   }
 
   const inputClass =
@@ -144,7 +161,7 @@ export default function LoginPage() {
         <p className="mt-6 text-center font-[family-name:var(--font-mono)] text-sm text-[var(--color-smoke)]">
           Don&apos;t have an account?{" "}
           <Link
-            href="/auth/signup"
+            href={authHref("signup", next)}
             className="text-[var(--color-coral)] hover:underline"
           >
             Sign up

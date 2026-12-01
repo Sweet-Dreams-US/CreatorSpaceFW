@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { gsap, ScrollTrigger } from "@/lib/gsap";
 import { useAuth } from "@/components/providers/AuthProvider";
-import { rsvpToEvent, checkRsvp, getWaitlistPosition } from "@/app/actions/rsvp";
+import { rsvpToEvent, cancelRsvp, checkRsvp, getWaitlistPosition } from "@/app/actions/rsvp";
 import { getEventAttendees, getEventConfirmedCount } from "@/app/actions/events";
 import Link from "next/link";
+import EventShareLink from "@/components/ui/EventShareLink";
 
 interface EventFromDB {
   id: string;
@@ -132,6 +133,9 @@ export default function Scene4NextEvent({ dbEvent }: { dbEvent?: EventFromDB | n
   const [rsvpCount, setRsvpCount] = useState(0);
   const [confirmedCount, setConfirmedCount] = useState(0);
   const [waitlistPosition, setWaitlistPosition] = useState(0);
+  const [rsvpStatus, setRsvpStatus] = useState<string | null>(null);
+  const [cancelState, setCancelState] = useState<"idle" | "confirming" | "cancelling">("idle");
+  const [cancelMessage, setCancelMessage] = useState("");
   const maxCapacity = dbEvent?.max_capacity ?? null;
   const { user, loading: authLoading } = useAuth();
 
@@ -143,7 +147,8 @@ export default function Scene4NextEvent({ dbEvent }: { dbEvent?: EventFromDB | n
     });
     getEventConfirmedCount(event.id).then(setConfirmedCount);
     if (!user) return;
-    checkRsvp(user.id, event.id).then(async ({ hasRsvpd, waitlisted }) => {
+    checkRsvp(user.id, event.id).then(async ({ hasRsvpd, waitlisted, status }) => {
+      setRsvpStatus(status);
       if (waitlisted) {
         setRsvpState("waitlisted");
         const { position } = await getWaitlistPosition(user.id, event.id);
@@ -161,9 +166,11 @@ export default function Scene4NextEvent({ dbEvent }: { dbEvent?: EventFromDB | n
     }
 
     setRsvpState("loading");
+    setCancelMessage("");
     const result = await rsvpToEvent(user.id, event.id);
 
     if (result.success) {
+      setRsvpStatus(result.status ?? null);
       if (result.waitlisted) {
         setRsvpState("waitlisted");
         const { position } = await getWaitlistPosition(user.id, event.id);
@@ -181,6 +188,34 @@ export default function Scene4NextEvent({ dbEvent }: { dbEvent?: EventFromDB | n
       setRsvpState("idle");
     }
   }, [user, event.id]);
+
+  const handleCancel = useCallback(async () => {
+    const wasWaitlisted = rsvpState === "waitlisted";
+    setCancelState("cancelling");
+    setCancelMessage("");
+
+    const result = await cancelRsvp(event.id);
+
+    if (result.success) {
+      setRsvpState("idle");
+      setRsvpStatus(null);
+      setWaitlistPosition(0);
+      setCancelMessage(
+        wasWaitlisted
+          ? "You've left the waitlist."
+          : "Your RSVP is cancelled and your spot has been released. You can RSVP again any time while spots last."
+      );
+      // Refresh attendees and counts
+      getEventAttendees(event.id).then((data) => {
+        setAttendees(data as Attendee[]);
+        setRsvpCount(data.length);
+      });
+      getEventConfirmedCount(event.id).then(setConfirmedCount);
+    } else {
+      setCancelMessage(result.error);
+    }
+    setCancelState("idle");
+  }, [event.id, rsvpState]);
 
   useEffect(() => {
     if (!sectionRef.current) return;
@@ -259,6 +294,14 @@ export default function Scene4NextEvent({ dbEvent }: { dbEvent?: EventFromDB | n
 
   const rsvpDisabled =
     rsvpState === "done" || rsvpState === "already" || rsvpState === "loading" || rsvpState === "waitlisted";
+
+  // Cancelling is offered to anyone holding a spot or a waitlist place — except once
+  // they've been checked in (or marked a no-show), when it's too late to release it.
+  const isWaitlisted = rsvpState === "waitlisted";
+  const canCancel =
+    (rsvpState === "done" || rsvpState === "already" || isWaitlisted) &&
+    rsvpStatus !== "checked_in" &&
+    rsvpStatus !== "no_show";
 
   return (
     <section
@@ -341,9 +384,71 @@ export default function Scene4NextEvent({ dbEvent }: { dbEvent?: EventFromDB | n
           )}
         </div>
 
+        {/* Cancel RSVP — frees the spot (and promotes the next person on the waitlist) */}
+        {canCancel && (
+          <div className="mt-5 font-[family-name:var(--font-mono)] text-xs text-[var(--color-black)]/70">
+            {cancelState === "idle" ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setCancelMessage("");
+                  setCancelState("confirming");
+                }}
+                className="underline decoration-dotted underline-offset-4 transition-colors hover:text-[var(--color-black)]"
+              >
+                {isWaitlisted ? "Leave the waitlist" : "Can't make it? Cancel your RSVP"}
+              </button>
+            ) : (
+              <div className="mx-auto flex max-w-md flex-col items-center gap-3">
+                <p>
+                  {isWaitlisted
+                    ? "Leave the waitlist?"
+                    : maxCapacity
+                      ? "Cancel your RSVP? Your spot goes to the next person in line and may not be available again."
+                      : "Cancel your RSVP?"}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCancel}
+                    disabled={cancelState === "cancelling"}
+                    className="rounded-full border-2 border-[var(--color-black)] bg-[var(--color-black)] px-5 py-2 font-[family-name:var(--font-display)] text-sm text-[var(--color-coral)] transition-all duration-300 hover:bg-transparent hover:text-[var(--color-black)] disabled:opacity-60"
+                  >
+                    {cancelState === "cancelling" ? "CANCELLING..." : isWaitlisted ? "YES, LEAVE" : "YES, CANCEL"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCancelState("idle")}
+                    disabled={cancelState === "cancelling"}
+                    className="rounded-full border-2 border-[var(--color-black)]/40 px-5 py-2 font-[family-name:var(--font-display)] text-sm text-[var(--color-black)]/70 transition-all duration-300 hover:border-[var(--color-black)] hover:text-[var(--color-black)] disabled:opacity-60"
+                  >
+                    {isWaitlisted ? "STAY ON WAITLIST" : "KEEP MY SPOT"}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        {cancelMessage && (
+          <p
+            role="status"
+            aria-live="polite"
+            className="mx-auto mt-4 max-w-md font-[family-name:var(--font-mono)] text-xs text-[var(--color-black)]/70"
+          >
+            {cancelMessage}
+          </p>
+        )}
+
         <p className="event-reveal mt-4 font-[family-name:var(--font-mono)] text-sm font-bold uppercase tracking-widest text-[var(--color-black)]/60">
           Free Admission
         </p>
+
+        {/* Shareable RSVP link — copy it or click it */}
+        <EventShareLink
+          eventTitle={dbEvent.title}
+          eventDate={dbEvent.date}
+          venue={dbEvent.location}
+        />
 
         {/* Attending Creators */}
         {rsvpCount > 0 && (

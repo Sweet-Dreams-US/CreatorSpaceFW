@@ -6,6 +6,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase";
 import { SITE_TENANT } from "@/lib/supabase-config";
 import { claimOrCreateCreator } from "@/app/actions/auth";
+import { authHref, safeNextPath } from "@/lib/safe-next";
 import PasswordInput from "@/components/ui/PasswordInput";
 import TurnstileWidget from "@/components/ui/TurnstileWidget";
 
@@ -27,6 +28,7 @@ function SignupForm() {
   const searchParams = useSearchParams();
   const prefillEmail = searchParams.get("email") || "";
   const inviteToken = searchParams.get("token") || undefined;
+  const next = safeNextPath(searchParams.get("next"));
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -101,8 +103,9 @@ function SignupForm() {
       return;
     }
 
-    // If email confirmation is disabled, session exists — go straight to profile
-    router.push("/profile/edit");
+    // If email confirmation is disabled, session exists — go straight on (profile by default,
+    // or back to wherever they came from, e.g. the event they were RSVPing to)
+    router.push(next);
   }
 
   const inputClass =
@@ -190,7 +193,7 @@ function SignupForm() {
         <p className="mt-6 text-center font-[family-name:var(--font-mono)] text-sm text-[var(--color-smoke)]">
           Already have an account?{" "}
           <Link
-            href="/auth/login"
+            href={authHref("login", next)}
             className="text-[var(--color-coral)] hover:underline"
           >
             Log in

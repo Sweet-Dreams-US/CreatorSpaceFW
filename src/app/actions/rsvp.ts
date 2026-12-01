@@ -71,13 +71,71 @@ export async function rsvpToEvent(_userId: string, eventId: string) {
         .select("id")
         .eq("auth_id", userId)
         .single();
-      if (creator) await awardPoints(creator.id, "rsvp");
+      if (creator) {
+        // RSVPs can now be cancelled (the row is deleted), so tag the award with the
+        // event and skip it if this creator already earned it — otherwise
+        // RSVP → cancel → RSVP would pay out again each time.
+        const { count: alreadyAwarded } = await supabase
+          .from("creator_points")
+          .select("*", { count: "exact", head: true })
+          .eq("creator_id", creator.id)
+          .eq("action_type", "rsvp")
+          .eq("reference_id", eventId);
+        if (!alreadyAwarded) await awardPoints(creator.id, "rsvp", eventId);
+      }
     } catch {
       /* silent */
     }
   }
 
   return { success: true, alreadyRsvpd: false, waitlisted: status === "waitlisted", status };
+}
+
+export async function cancelRsvp(eventId: string) {
+  // Verify auth server-side — a user can only ever cancel their own RSVP
+  const authClient = await createServerSupabaseClient();
+  const { data: { user } } = await authClient.auth.getUser();
+  if (!user) return { success: false as const, error: "Please sign in to manage your RSVP." };
+
+  const supabase = getSupabaseAdmin();
+
+  const { data: rsvp } = await supabase
+    .from("rsvps")
+    .select("id, status")
+    .eq("user_id", user.id)
+    .eq("event_id", eventId)
+    .maybeSingle();
+
+  // Nothing to cancel (already cancelled in another tab, etc.) — treat as done.
+  if (!rsvp) return { success: true as const, cancelled: false, promoted: 0 };
+
+  if (rsvp.status === "checked_in" || rsvp.status === "no_show") {
+    return { success: false as const, error: "This RSVP can no longer be cancelled." };
+  }
+
+  const { error } = await supabase
+    .from("rsvps")
+    .delete()
+    .eq("id", rsvp.id)
+    .eq("user_id", user.id);
+
+  if (error) {
+    console.error("Cancel RSVP error:", error);
+    return { success: false as const, error: "Couldn't cancel your RSVP. Please try again." };
+  }
+
+  // A confirmed spot just opened up — give it to the next person on the waitlist.
+  let promoted = 0;
+  if (rsvp.status === "confirmed") {
+    try {
+      ({ promoted } = await promoteWaitlistedSpots(eventId));
+    } catch (err) {
+      // The cancellation itself succeeded; an admin can still promote manually.
+      console.error("Waitlist promotion after cancel failed:", err);
+    }
+  }
+
+  return { success: true as const, cancelled: true, promoted };
 }
 
 export async function checkRsvp(_userId: string, eventId: string) {
@@ -194,6 +252,13 @@ export async function promoteFromWaitlist(eventId: string) {
   const { data: { user } } = await authClient.auth.getUser();
   if (!user || !isAdmin(user.email)) return { promoted: 0 };
 
+  return promoteWaitlistedSpots(eventId);
+}
+
+// Fills any open confirmed spots from the waitlist, oldest first. Not exported:
+// callers are responsible for their own authorization (admin action above, or
+// cancelRsvp after it has verified the cancelling user).
+async function promoteWaitlistedSpots(eventId: string) {
   const supabase = getSupabaseAdmin();
 
   // Get event capacity
