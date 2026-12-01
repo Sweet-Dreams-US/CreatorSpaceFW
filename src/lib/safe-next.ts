@@ -1,4 +1,4 @@
-const DEFAULT_NEXT = "/profile/edit";
+export const DEFAULT_NEXT = "/profile/edit";
 
 /**
  * Validates a post-login return path (the `?next=` query param).

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { resolvePostConfirmPath } from "@/lib/post-signup";
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
@@ -29,6 +30,10 @@ export async function GET(request: NextRequest) {
 
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
+      // Signed up from a shared link (e.g. an event's RSVP page)? Send them back there
+      // instead of to the profile.
+      const destination = await resolvePostConfirmPath(supabase, next);
+      if (destination !== next) response.headers.set("location", `${origin}${destination}`);
       return response;
     }
 

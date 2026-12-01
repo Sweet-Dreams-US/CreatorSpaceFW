@@ -6,7 +6,8 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase";
 import { SITE_TENANT } from "@/lib/supabase-config";
 import { claimOrCreateCreator } from "@/app/actions/auth";
-import { authHref, safeNextPath } from "@/lib/safe-next";
+import { authHref, safeNextPath, DEFAULT_NEXT } from "@/lib/safe-next";
+import { POST_SIGNUP_NEXT_KEY } from "@/lib/post-signup";
 import PasswordInput from "@/components/ui/PasswordInput";
 import TurnstileWidget from "@/components/ui/TurnstileWidget";
 
@@ -64,7 +65,14 @@ function SignupForm() {
       email,
       password,
       options: {
-        data: { first_name: firstName, last_name: lastName, site: SITE_TENANT },
+        data: {
+          first_name: firstName,
+          last_name: lastName,
+          site: SITE_TENANT,
+          // Remember where they came from (e.g. an event's RSVP page) so email
+          // confirmation can send them back there instead of to the profile.
+          ...(next !== DEFAULT_NEXT && { [POST_SIGNUP_NEXT_KEY]: next }),
+        },
       },
     });
 

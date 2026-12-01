@@ -3,6 +3,7 @@
 import { getSupabaseAdmin } from "@/lib/supabase-server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { isAdmin } from "@/lib/admin";
+import { sendWaitlistPromotionEmail } from "@/lib/email";
 
 export async function rsvpToEvent(_userId: string, eventId: string) {
   // Verify auth server-side — ignore the passed userId
@@ -124,11 +125,13 @@ export async function cancelRsvp(eventId: string) {
     return { success: false as const, error: "Couldn't cancel your RSVP. Please try again." };
   }
 
-  // A confirmed spot just opened up — give it to the next person on the waitlist.
+  // A confirmed spot just opened up — give it to the next person on the waitlist and tell them.
   let promoted = 0;
   if (rsvp.status === "confirmed") {
     try {
-      ({ promoted } = await promoteWaitlistedSpots(eventId));
+      const result = await promoteWaitlistedSpots(eventId);
+      promoted = result.promoted;
+      await notifyPromoted(eventId, result.promotedUserIds);
     } catch (err) {
       // The cancellation itself succeeded; an admin can still promote manually.
       console.error("Waitlist promotion after cancel failed:", err);
@@ -252,13 +255,48 @@ export async function promoteFromWaitlist(eventId: string) {
   const { data: { user } } = await authClient.auth.getUser();
   if (!user || !isAdmin(user.email)) return { promoted: 0 };
 
-  return promoteWaitlistedSpots(eventId);
+  const { promoted, promotedUserIds } = await promoteWaitlistedSpots(eventId);
+  await notifyPromoted(eventId, promotedUserIds);
+  return { promoted };
 }
 
-// Fills any open confirmed spots from the waitlist, oldest first. Not exported:
-// callers are responsible for their own authorization (admin action above, or
-// cancelRsvp after it has verified the cancelling user).
-async function promoteWaitlistedSpots(eventId: string) {
+// Emails people who were just moved off the waitlist. Best-effort: never throws, so a mail
+// problem can't undo or block the promotion itself. Sent regardless of the "event
+// announcements" opt-out because it's a direct answer to a spot they asked for.
+async function notifyPromoted(eventId: string, userIds: string[]) {
+  if (userIds.length === 0) return;
+  try {
+    const supabase = getSupabaseAdmin();
+    const [{ data: event }, { data: creators }] = await Promise.all([
+      supabase.from("events").select("id, title, date, location").eq("id", eventId).single(),
+      supabase.from("creators").select("first_name, email").in("auth_id", userIds),
+    ]);
+    if (!event || !creators || creators.length === 0) return;
+
+    // Once the event has started (e.g. door-time promotions) an email is just noise.
+    if (new Date(event.date).getTime() <= Date.now()) return;
+
+    const results = await Promise.allSettled(
+      creators
+        .filter((c) => c.email)
+        .map((c) => sendWaitlistPromotionEmail(c.email, c.first_name || "there", event))
+    );
+    for (const r of results) {
+      if (r.status === "rejected") console.error("Waitlist promotion email failed:", r.reason);
+      else if (r.value?.error) console.error("Waitlist promotion email failed:", r.value.error);
+    }
+  } catch (err) {
+    console.error("Waitlist promotion emails failed:", err);
+  }
+}
+
+// Fills any open confirmed spots from the waitlist, oldest first, and returns who moved.
+// Not exported: callers are responsible for their own authorization (the admin action
+// above, or cancelRsvp after it has verified the cancelling user).
+async function promoteWaitlistedSpots(
+  eventId: string
+): Promise<{ promoted: number; promotedUserIds: string[] }> {
+  const none = { promoted: 0, promotedUserIds: [] as string[] };
   const supabase = getSupabaseAdmin();
 
   // Get event capacity
@@ -268,7 +306,7 @@ async function promoteWaitlistedSpots(eventId: string) {
     .eq("id", eventId)
     .single();
 
-  if (!event?.max_capacity) return { promoted: 0 };
+  if (!event?.max_capacity) return none;
 
   // Count current confirmed + checked_in
   const { count: activeCount } = await supabase
@@ -278,7 +316,7 @@ async function promoteWaitlistedSpots(eventId: string) {
     .in("status", ["confirmed", "checked_in"]);
 
   const spotsAvailable = event.max_capacity - (activeCount ?? 0);
-  if (spotsAvailable <= 0) return { promoted: 0 };
+  if (spotsAvailable <= 0) return none;
 
   // Get next waitlisted people in order
   const { data: waitlisted } = await supabase
@@ -289,13 +327,22 @@ async function promoteWaitlistedSpots(eventId: string) {
     .order("created_at", { ascending: true })
     .limit(spotsAvailable);
 
-  if (!waitlisted || waitlisted.length === 0) return { promoted: 0 };
+  if (!waitlisted || waitlisted.length === 0) return none;
 
-  const ids = waitlisted.map((r) => r.id);
-  await supabase
+  // Only rows that are still waitlisted flip (and come back), so two cancellations racing
+  // each other can't both claim — or both email — the same person.
+  const { data: promotedRows, error } = await supabase
     .from("rsvps")
     .update({ status: "confirmed" })
-    .in("id", ids);
+    .in("id", waitlisted.map((r) => r.id))
+    .eq("status", "waitlisted")
+    .select("user_id");
 
-  return { promoted: ids.length };
+  if (error) {
+    console.error("Waitlist promotion error:", error);
+    return none;
+  }
+
+  const promotedUserIds = (promotedRows ?? []).map((r: { user_id: string }) => r.user_id);
+  return { promoted: promotedUserIds.length, promotedUserIds };
 }

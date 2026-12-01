@@ -183,7 +183,16 @@ export async function getEventCheckInStats(eventId: string) {
   };
 }
 
+/**
+ * Full attendee records, including email addresses and RSVP status. Admin-only — this
+ * used to be callable by anyone (the public homepage used it), which exposed every
+ * RSVP'd creator's email. Public pages use getEventAttendeesPublic instead.
+ */
 export async function getEventAttendees(eventId: string) {
+  const authClient = await createServerSupabaseClient();
+  const { data: { user } } = await authClient.auth.getUser();
+  if (!user || !isAdmin(user.email)) return [];
+
   const { data } = await getSupabaseAdmin()
     .from("rsvps")
     .select("user_id, created_at, status, checked_in_at")
@@ -208,6 +217,38 @@ export async function getEventAttendees(eventId: string) {
       rsvp_created_at: rsvp?.created_at ?? null,
     };
   });
+}
+
+/**
+ * Who's going, for public pages: just the fields needed to show an avatar and link to a
+ * profile. Deliberately no email, auth id or RSVP status.
+ */
+export async function getEventAttendeesPublic(eventId: string) {
+  const supabase = getSupabaseAdmin();
+  const { data } = await supabase
+    .from("rsvps")
+    .select("user_id")
+    .eq("event_id", eventId)
+    .order("created_at", { ascending: true });
+
+  if (!data || data.length === 0) return [];
+
+  const order = data.map((r) => r.user_id as string);
+  const { data: creators } = await supabase
+    .from("creators")
+    .select("id, first_name, last_name, avatar_url, slug, auth_id")
+    .in("auth_id", order);
+
+  // Keep RSVP order (the "in" query returns creators in arbitrary order).
+  return (creators || [])
+    .sort((a, b) => order.indexOf(a.auth_id) - order.indexOf(b.auth_id))
+    .map(({ id, first_name, last_name, avatar_url, slug }) => ({
+      id: id as string,
+      first_name: first_name as string | null,
+      last_name: last_name as string | null,
+      avatar_url: avatar_url as string | null,
+      slug: slug as string | null,
+    }));
 }
 
 // --- Event Recaps ---

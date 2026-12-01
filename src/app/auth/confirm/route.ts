@@ -2,6 +2,7 @@ import { type EmailOtpType } from "@supabase/supabase-js";
 import { type NextRequest } from "next/server";
 import { redirect } from "next/navigation";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { resolvePostConfirmPath } from "@/lib/post-signup";
 
 // This route handles email OTP verification (password reset, email confirm, etc.)
 // Uses the same createServerSupabaseClient that the rest of the app uses,
@@ -21,7 +22,9 @@ export async function GET(request: NextRequest) {
     });
 
     if (!error) {
-      redirect(next);
+      // Signed up from a shared link (e.g. an event's RSVP page)? Send them back there
+      // instead of to the profile.
+      redirect(type === "signup" ? await resolvePostConfirmPath(supabase, next) : next);
     }
 
     // Verification failed — redirect with error

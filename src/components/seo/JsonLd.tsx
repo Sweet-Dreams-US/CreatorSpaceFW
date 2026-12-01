@@ -126,3 +126,45 @@ export function CollectionPageJsonLd({
     />
   );
 }
+
+export function EventJsonLd({
+  name,
+  description,
+  url,
+  startDate,
+  locationName,
+}: {
+  name: string;
+  description?: string | null;
+  url: string;
+  startDate: string;
+  locationName?: string | null;
+}) {
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Event",
+    name,
+    ...(description && { description }),
+    startDate,
+    url,
+    eventStatus: "https://schema.org/EventScheduled",
+    eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
+    isAccessibleForFree: true,
+    ...(locationName && {
+      location: { "@type": "Place", name: locationName, address: locationName },
+    }),
+    organizer: {
+      "@type": "Organization",
+      name: "Creator Space Fort Wayne",
+      url: "https://creatorspacefw.com",
+    },
+  };
+
+  // Event text is admin-entered; escape "<" so it can never close the script tag early.
+  return (
+    <script
+      type="application/ld+json"
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
+    />
+  );
+}

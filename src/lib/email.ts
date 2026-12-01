@@ -1,4 +1,5 @@
 import { Resend } from "resend";
+import { eventUrl, formatEventWhen } from "@/lib/event-format";
 
 function escapeHtml(str: string): string {
   return str
@@ -541,4 +542,54 @@ export async function sendCollabDecisionNotification(
 </table></td></tr></table>
 </body></html>`,
   });
+}
+
+export async function sendWaitlistPromotionEmail(
+  to: string,
+  firstName: string,
+  event: { id: string; title: string; date: string; location: string | null }
+) {
+  return getResend().emails.send({
+    from: FROM_EMAIL,
+    to,
+    subject: `You're in! A spot opened up for ${event.title.replace(/[\r\n]+/g, " ")}`,
+    html: buildWaitlistPromotionHtml(firstName, event),
+  });
+}
+
+function buildWaitlistPromotionHtml(
+  firstName: string,
+  event: { id: string; title: string; date: string; location: string | null }
+): string {
+  const url = eventUrl(event.id);
+  return `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin:0;padding:0;background:#0a0a0a;font-family:'Courier New',monospace;">
+<table width="100%" cellpadding="0" cellspacing="0" style="background:#0a0a0a;padding:32px 16px;">
+<tr><td align="center"><table width="100%" style="max-width:560px;">
+<tr><td style="padding:32px;background:#141414;border-radius:12px;border:1px solid #2a2a2a;">
+  <p style="margin:0;font-size:12px;color:#9dfa77;text-transform:uppercase;letter-spacing:4px;text-align:center;">A SPOT OPENED UP</p>
+  <h1 style="margin:12px 0 0;font-size:22px;color:#fafafa;text-align:center;">You're in!</h1>
+  <p style="margin:20px 0 0;font-size:14px;color:#ccc;line-height:1.6;">
+    Hey ${escapeHtml(firstName)}, someone cancelled and you've moved off the waitlist — your spot for
+    <strong style="color:#fafafa;">${escapeHtml(event.title)}</strong> is now confirmed.
+  </p>
+  <div style="margin:20px 0 0;padding:16px;background:#0a0a0a;border-radius:8px;border:1px solid #2a2a2a;">
+    <p style="margin:0 0 4px;font-size:12px;color:#888;text-transform:uppercase;letter-spacing:1px;">When</p>
+    <p style="margin:0 0 ${event.location ? "16px" : "0"};font-size:14px;color:#fa9277;font-weight:bold;">${escapeHtml(formatEventWhen(event.date))}</p>
+    ${event.location ? `<p style="margin:0 0 4px;font-size:12px;color:#888;text-transform:uppercase;letter-spacing:1px;">Where</p><p style="margin:0;font-size:14px;color:#ccc;line-height:1.5;">${escapeHtml(event.location)}</p>` : ""}
+  </div>
+  <p style="margin:20px 0 0;font-size:13px;color:#888;line-height:1.6;">
+    Spots are limited. If you can't make it after all, please cancel from the event page so the next person can take your place.
+  </p>
+  <table width="100%" cellpadding="0" cellspacing="0" style="margin:24px 0 0;">
+  <tr><td align="center">
+    <a href="${url}" style="display:inline-block;background:#fa9277;color:#0a0a0a;font-size:14px;font-weight:bold;text-decoration:none;padding:14px 40px;border-radius:100px;letter-spacing:1px;">VIEW EVENT</a>
+  </td></tr></table>
+</td></tr>
+<tr><td style="padding:20px 0;text-align:center;">
+  <p style="margin:0;font-size:11px;color:#888;">Creator Space Fort Wayne — free monthly meetups for local creators</p>
+</td></tr>
+</table></td></tr></table>
+</body></html>`;
 }
