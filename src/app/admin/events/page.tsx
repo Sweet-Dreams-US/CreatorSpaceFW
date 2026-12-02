@@ -9,6 +9,7 @@ import {
   getRsvpCountsBatch,
   getEventAttendees,
 } from "@/app/actions/events";
+import { EVENT_TIME_ZONE, fromEventInputValue, toEventInputValue } from "@/lib/event-format";
 
 interface Event {
   id: string;
@@ -130,11 +131,13 @@ export default function AdminEventsPage() {
                         month: "short",
                         day: "numeric",
                         year: "numeric",
+                        timeZone: EVENT_TIME_ZONE,
                       })}
                       {" at "}
                       {new Date(event.date).toLocaleTimeString("en-US", {
                         hour: "numeric",
                         minute: "2-digit",
+                        timeZone: EVENT_TIME_ZONE,
                       })}
                     </span>
                     {event.location && <span>— {event.location}</span>}
@@ -256,7 +259,8 @@ function EventFormModal({
   const [data, setData] = useState({
     title: event?.title || "",
     description: event?.description || "",
-    date: event?.date ? new Date(event.date).toISOString().slice(0, 16) : "",
+    // Shown and typed as Fort Wayne time, the same time zone the public pages use.
+    date: event?.date ? toEventInputValue(event.date) : "",
     location: event?.location || "",
     max_capacity: event?.max_capacity?.toString() || "",
     facebook_url: event?.facebook_url || "",
@@ -273,12 +277,17 @@ function EventFormModal({
       setError("Title and date are required.");
       return;
     }
+    const isoDate = fromEventInputValue(data.date);
+    if (!isoDate) {
+      setError("That date and time isn't valid.");
+      return;
+    }
 
     setSaving(true);
     const payload = {
       title: data.title,
       description: data.description || undefined,
-      date: new Date(data.date).toISOString(),
+      date: isoDate,
       location: data.location || undefined,
       max_capacity: data.max_capacity ? parseInt(data.max_capacity) : undefined,
       facebook_url: data.facebook_url || undefined,
@@ -316,6 +325,9 @@ function EventFormModal({
             onChange={(e) => setData({ ...data, date: e.target.value })}
             className={inputClass}
           />
+          <p className="-mt-2 px-2 font-[family-name:var(--font-mono)] text-[11px] text-[var(--color-smoke)]">
+            Fort Wayne time (Eastern), no matter where you are.
+          </p>
           <input
             placeholder="Location"
             value={data.location}
