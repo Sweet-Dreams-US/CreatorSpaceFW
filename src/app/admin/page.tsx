@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getAdminStats, getPlatformUpdates } from "@/app/actions/admin";
 import { getAllEvents } from "@/app/actions/events";
+import { EVENT_TIME_ZONE } from "@/lib/event-format";
 import ChangelogPanel from "./ChangelogPanel";
 
 export const dynamic = "force-dynamic";
@@ -69,6 +70,7 @@ export default async function AdminDashboard() {
                       month: "long",
                       day: "numeric",
                       year: "numeric",
+                      timeZone: EVENT_TIME_ZONE,
                     })}{" "}
                     — {event.location || "TBD"}
                   </p>

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { gsap, ScrollTrigger } from "@/lib/gsap";
 import Link from "next/link";
 import EventRsvpPanel from "@/components/events/EventRsvpPanel";
+import { formatEventBanner } from "@/lib/event-format";
 
 interface EventFromDB {
   id: string;
@@ -15,15 +16,14 @@ interface EventFromDB {
 }
 
 function formatEventFromDB(event: EventFromDB) {
-  const d = new Date(event.date);
-  const months = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
-  const day = d.getDate();
-  const suffix = day === 1 || day === 21 || day === 31 ? "ST" : day === 2 || day === 22 ? "ND" : day === 3 || day === 23 ? "RD" : "TH";
+  // Always Fort Wayne time, so a visitor in another time zone (or the server, which runs in
+  // UTC) sees the same date and time as everyone else.
+  const { date, time } = formatEventBanner(event.date);
   return {
     id: event.id,
     title: event.title.toUpperCase(),
-    date: `${months[d.getMonth()]} ${day}${suffix}`,
-    time: d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toUpperCase(),
+    date,
+    time,
     venue: (event.location || "TBD").toUpperCase(),
   };
 }
@@ -194,12 +194,14 @@ export default function Scene4NextEvent({ dbEvent }: { dbEvent?: EventFromDB | n
       />
 
       {/* Content behind curtains */}
-      <div ref={contentRef} className="relative z-10 px-6 text-center">
+      {/* w-full + min-w-0: as a flex item this block otherwise refuses to be narrower than its
+          widest unbreakable line (the share link), which pushed everything off a phone screen. */}
+      <div ref={contentRef} className="relative z-10 w-full min-w-0 px-6 text-center">
         <p className="event-reveal font-[family-name:var(--font-mono)] text-xs uppercase tracking-[0.3em] text-[var(--color-black)]/60">
           Next Event
         </p>
 
-        <h2 className="event-reveal mt-4 font-[family-name:var(--font-display)] text-6xl text-[var(--color-black)] sm:text-8xl md:text-9xl">
+        <h2 className="event-reveal mt-4 break-words font-[family-name:var(--font-display)] text-5xl text-[var(--color-black)] min-[400px]:text-6xl sm:text-8xl md:text-9xl">
           {event.title}
         </h2>
 
@@ -213,7 +215,7 @@ export default function Scene4NextEvent({ dbEvent }: { dbEvent?: EventFromDB | n
             {event.time}
           </p>
           <p
-            className="event-reveal cursor-pointer text-lg text-[var(--color-black)]/50 transition-colors hover:text-[var(--color-black)]"
+            className="event-reveal cursor-pointer break-words text-lg text-[var(--color-black)]/50 transition-colors hover:text-[var(--color-black)]"
             onMouseEnter={() => setReelSpin(true)}
             onMouseLeave={() => setReelSpin(false)}
           >

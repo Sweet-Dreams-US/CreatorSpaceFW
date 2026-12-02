@@ -81,6 +81,28 @@ export function fromEventInputValue(value: string): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+/** e.g. { date: "DECEMBER 11TH", time: "6:00 PM" }, the big banner on the homepage. */
+export function formatEventBanner(iso: string): { date: string; time: string } {
+  const date = new Date(iso);
+  let month = "";
+  let day = 0;
+  for (const part of new Intl.DateTimeFormat("en-US", {
+    timeZone: EVENT_TIME_ZONE,
+    month: "long",
+    day: "numeric",
+  }).formatToParts(date)) {
+    if (part.type === "month") month = part.value;
+    if (part.type === "day") day = Number(part.value);
+  }
+  const suffix = day === 1 || day === 21 || day === 31 ? "ST" : day === 2 || day === 22 ? "ND" : day === 3 || day === 23 ? "RD" : "TH";
+  return {
+    date: `${month.toUpperCase()} ${day}${suffix}`,
+    time: date
+      .toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: EVENT_TIME_ZONE })
+      .toUpperCase(),
+  };
+}
+
 /** e.g. { day: "Friday, December 11", time: "6:00 PM" } */
 export function formatEventParts(iso: string): { day: string; time: string } {
   const date = new Date(iso);
